@@ -1,17 +1,17 @@
 import type { ModelCapability } from "@infinite-canvas/shared/models";
 
-const VIDEO_KEYWORDS = ["video", "sora", "veo", "kling", "hailuo", "seedance", "vidu", "runway", "luma", "pixverse", "gemini-omni", "即梦", "可灵", "海螺"];
+const VIDEO_KEYWORDS = ["video", "sora", "veo", "kling", "hailuo", "minimax-h3", "seedance", "vidu", "runway", "luma", "pixverse", "jimeng", "t2v", "i2v", "r2v", "kf2v", "s2v", "gemini-omni", "即梦", "可灵", "海螺"];
 const AUDIO_KEYWORDS = ["audio", "tts", "speech", "voice", "music", "sound", "suno", "lyria"];
-const IMAGE_KEYWORDS = ["seedream", "gpt-image", "image", "dall-e", "dalle", "imagen", "flux", "sdxl", "stable-diffusion", "midjourney", "t2i", "i2i", "nano-banana", "nano_banana", "nano banana", "nanobanana"];
+const IMAGE_KEYWORDS = ["seedream", "gpt-image", "qwen-image", "image", "dall-e", "dalle", "imagen", "flux", "sdxl", "stable-diffusion", "midjourney", "t2i", "i2i", "nano-banana", "nano_banana", "nano banana", "nanobanana"];
 
 /**
  * 按名称预选新增模型的用途，保存后的用途由用户选择决定。
  */
 export function guessCapability(name: string): ModelCapability {
     const value = name.toLowerCase();
-    if (VIDEO_KEYWORDS.some((keyword) => value.includes(keyword))) return "video";
     if (AUDIO_KEYWORDS.some((keyword) => value.includes(keyword))) return "audio";
     if (IMAGE_KEYWORDS.some((keyword) => value.includes(keyword))) return "image";
+    if (VIDEO_KEYWORDS.some((keyword) => value.includes(keyword))) return "video";
     if (/(?:^|[\/_-])wanx?\d/.test(value)) return "video";
     return "text";
 }
@@ -20,11 +20,24 @@ export function guessCapability(name: string): ModelCapability {
  * 新增模型或切换用途时，按名称和用途预选调用脚本。
  */
 export function defaultCallScriptId(name: string, capability: ModelCapability) {
-    if (capability === "image" && /gemini|nano[-_ ]?banana/i.test(name)) return "gemini-image";
-    if (capability === "image" && /grok.*image/i.test(name)) return "grok-image";
-    if (capability === "video" && /grok.*video/i.test(name)) return "grok-video-generations";
-    if (capability === "audio") return "openai-chat-audio";
-    return `openai-${capability}`;
+    if (capability === "image") {
+        if (/gemini|nano[-_ ]?banana/i.test(name)) return "gemini-image";
+        if (/grok.*image/i.test(name)) return "grok-image";
+        return "ahabird-image";
+    }
+    if (capability === "video") {
+        if (/^doubao-seedance/i.test(name)) return "seedance-video";
+        if (/^wan/i.test(name)) return "wan-video";
+        if (/grok.*video/i.test(name)) return "grok-video-generations";
+        return "ahabird-video";
+    }
+    if (capability === "audio") {
+        return /tts|speech/i.test(name) ? "openai-audio" : "openai-chat-audio";
+    }
+    if (/claude/i.test(name)) return "anthropic-text";
+    if (/gemini/i.test(name)) return "gemini-text";
+    if (/^(?:gpt-5|o1|o3|o4|codex)/i.test(name)) return "openai-text";
+    return "openai-chat-text";
 }
 
 /**

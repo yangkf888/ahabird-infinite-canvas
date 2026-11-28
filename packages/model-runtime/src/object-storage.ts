@@ -16,6 +16,97 @@ export function isPublicMediaUrl(source: string) {
     return host.includes(".") && !/(^|\.)(localhost|local|localdomain|internal|lan|test|invalid)\.?$/.test(host);
 }
 
+export type GatewayMediaConfig = {
+    baseUrl: string;
+    apiKey: string;
+};
+
+function normalizeGatewayMimeType(rawType: string, source: string | Blob): string {
+    const type = String(rawType || "").split(";")[0].trim().toLowerCase();
+    if (type === "image/jpg") return "image/jpeg";
+    if (type === "audio/mp3") return "audio/mpeg";
+    if (["image/png", "image/jpeg", "image/gif", "image/webp", "audio/mpeg", "audio/wav", "video/mp4"].includes(type)) return type;
+    if (typeof source === "string") {
+        if (source.startsWith("data:video/") || /\.mp4(?:[?#]|$)/i.test(source)) return "video/mp4";
+        if (source.startsWith("data:audio/wav") || /\.wav(?:[?#]|$)/i.test(source)) return "audio/wav";
+        if (source.startsWith("data:audio/") || /\.mp3(?:[?#]|$)/i.test(source)) return "audio/mpeg";
+        if (/\.jpe?g(?:[?#]|$)/i.test(source)) return "image/jpeg";
+        if (/\.webp(?:[?#]|$)/i.test(source)) return "image/webp";
+        if (/\.gif(?:[?#]|$)/i.test(source)) return "image/gif";
+    }
+    return "image/png";
+}
+
+function gatewayApiRoot(baseUrl: string) {
+    const base = baseUrl.replace(/\/+$/, "");
+    return base.toLowerCase().endsWith("/v1") ? base : `${base}/v1`;
+}
+
+/**
+ * 通过中转站内置临时媒体接口（/v1/media/uploads -> 直传 -> /complete）将本地素材转为公网临时 URL。
+ */
+export async function uploadGatewayMedia(
+    source: string | Blob,
+    gateway: GatewayMediaConfig,
+    toBlob: (source: string | Blob) => Promise<Blob>,
+    mapUrl: (url: string) => string,
+    signal?: AbortSignal,
+): Promise<string> {
+    signal?.throwIfAborted();
+    if (typeof source === "string" && isPublicMediaUrl(source)) return source;
+    if (!gateway.baseUrl || !gateway.apiKey) {
+        throw new Error("SCRIPT_STORAGE_REQUIRED");
+    }
+    try {
+        const blob = await toBlob(source);
+        const contentType = normalizeGatewayMimeType(blob.type, source);
+        const apiRoot = gatewayApiRoot(gateway.baseUrl);
+        const authHeaders = { Authorization: `Bearer ${gateway.apiKey}` };
+        const ticketRes = await fetch(mapUrl(`${apiRoot}/media/uploads`), {
+            method: "POST",
+            headers: { ...authHeaders, "Content-Type": "application/json" },
+            body: JSON.stringify({ size: blob.size, content_type: contentType }),
+            signal,
+        });
+        if (!ticketRes.ok) {
+            throw new Error(`Media upload ticket failed (${ticketRes.status})`);
+        }
+        const ticket = (await ticketRes.json()) as {
+            media_id?: string;
+            upload?: { method?: string; url?: string; headers?: Record<string, string> };
+        };
+        if (!ticket.media_id || !ticket.upload?.url) {
+            throw new Error("Invalid media upload ticket");
+        }
+        const uploadRes = await fetch(mapUrl(ticket.upload.url), {
+            method: ticket.upload.method || "PUT",
+            headers: ticket.upload.headers || { "Content-Type": contentType },
+            body: blob,
+            signal,
+        });
+        if (!uploadRes.ok) {
+            throw new Error(`Media direct upload failed (${uploadRes.status})`);
+        }
+        const completeRes = await fetch(mapUrl(`${apiRoot}/media/${encodeURIComponent(ticket.media_id)}/complete`), {
+            method: "POST",
+            headers: authHeaders,
+            signal,
+        });
+        if (!completeRes.ok) {
+            throw new Error(`Media upload complete failed (${completeRes.status})`);
+        }
+        const view = (await completeRes.json()) as { url?: string };
+        if (!view.url) {
+            throw new Error("Media URL missing from complete response");
+        }
+        return view.url;
+    } catch (error) {
+        signal?.throwIfAborted();
+        if (error instanceof Error && error.message === "SCRIPT_STORAGE_REQUIRED") throw error;
+        throw new Error("SCRIPT_STORAGE_UPLOAD_FAILED", { cause: error });
+    }
+}
+
 /**
  * 已有公开链接原样返回；仅上传不能被模型服务直接读取的本地素材。
  */

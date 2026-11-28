@@ -54,7 +54,7 @@ export async function runModelCall<T = unknown>(args: RunPluginArgs & { config: 
 }
 
 /** 浏览器读取素材、上传公开链接和识别本地代理的方式。 */
-export function createBrowserScriptHost(signal?: AbortSignal): ScriptHost {
+export function createBrowserScriptHost(signal?: AbortSignal, gateway?: { baseUrl?: string; apiKey?: string }): ScriptHost {
     const toBlob = async (source: string | Blob) => {
         if (source instanceof Blob) return source;
         try {
@@ -87,7 +87,7 @@ export function createBrowserScriptHost(signal?: AbortSignal): ScriptHost {
         },
         toPublicUrl: async (source) => {
             const { toPublicMediaUrl } = await import("@workbench/services/object-storage");
-            return toPublicMediaUrl(source, signal);
+            return toPublicMediaUrl(source, signal, gateway);
         },
         proxied: (url) => {
             const proxyBase = normalizeLocalProxyUrl(useConfigStore.getState().config.proxyUrl);
@@ -100,7 +100,7 @@ export function createBrowserScriptHost(signal?: AbortSignal): ScriptHost {
  * 脚本只定义 main(params)，参数与工具通过一个对象提供，不注入零散变量。
  */
 export async function runModelPlugin<T = unknown>(args: RunPluginArgs): Promise<T> {
-    const host = createBrowserScriptHost(args.signal);
+    const host = createBrowserScriptHost(args.signal, { baseUrl: args.config.baseUrl, apiKey: args.config.apiKey });
     try {
         return await runScript<T>(args, {
             ...host,

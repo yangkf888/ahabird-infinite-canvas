@@ -7,7 +7,7 @@ import { toast } from "sonner";
 
 import { createSettingsWriter } from "@workbench/utils/settings-writer";
 import { channels } from "@workbench/services/channels/runtime";
-import { defaultCallScriptId } from "@workbench/lib/model-utils";
+import { defaultCallScriptId, detectChannelModel } from "@workbench/lib/model-utils";
 import { defaultGenerationOptions, normalizeGenerationOptions, type GenerationOptions } from "@workbench/lib/generation-options";
 import { workbenchMessageOptions } from "@workbench/components/ui/sonner";
 import { listCallScripts } from "./use-call-script-store";
@@ -58,9 +58,9 @@ export const DEFAULT_LOCAL_PROXY_URL = "http://127.0.0.1:23210";
 
 export const defaultConfig: AiConfig = {
     channelMode: "local",
-    baseUrl: OPENAI_BASE_URL,
+    baseUrl: "",
     apiKey: "",
-    channels: [{ id: "default", name: "默认渠道", baseUrl: "", groups: [] }],
+    channels: [],
     model: "",
     imageModel: "",
     videoModel: "",
@@ -284,26 +284,42 @@ export const channelWrites = createSettingsWriter(async (value: ModelChannel[]) 
 
 export async function loadChannelConfig() {
     const saved = await channels.load();
-    const initial = saved === null ? await channels.save(defaultConfig.channels) : saved;
+    const cleaned = (saved ?? []).filter((channel) => !(channel.id === "default" && !channel.baseUrl && !channel.groups.length));
+    const initial = saved === null || cleaned.length !== (saved?.length ?? 0) ? await channels.save(cleaned) : cleaned;
     useConfigStore.setState((state) => ({ config: withChannels(state.config, initial.map(createModelChannel)) }));
     void importChannelFromUrl();
 }
 
-/** 地址栏带 baseUrl 与 apiKey 时补齐渠道与分组，读取后立即从地址栏移除；模型由渠道设置面板自动拉取。 */
+function readUrlChannelParams() {
+    const searchParams = new URLSearchParams(location.search);
+    const rawHash = location.hash.startsWith("#") ? location.hash.slice(1) : location.hash;
+    const hashParams = new URLSearchParams(rawHash);
+    const hasHashChannel = Boolean(hashParams.get("baseUrl") ?? hashParams.get("baseurl") ?? hashParams.get("apiKey") ?? hashParams.get("apikey"));
+    const baseUrl = (hashParams.get("baseUrl") ?? hashParams.get("baseurl") ?? searchParams.get("baseUrl") ?? searchParams.get("baseurl"))?.trim().replace(/\/+$/, "");
+    const apiKey = (hashParams.get("apiKey") ?? hashParams.get("apikey") ?? searchParams.get("apiKey") ?? searchParams.get("apikey"))?.trim();
+    const channelName = (hashParams.get("channelName") ?? searchParams.get("channelName"))?.trim();
+    const groupName = (hashParams.get("groupName") ?? searchParams.get("groupName"))?.trim();
+    const autoSync = (hashParams.get("autoSync") ?? searchParams.get("autoSync")) === "1";
+    const keysToStrip = ["baseUrl", "baseurl", "apiKey", "apikey", "channelName", "groupName", "autoSync"];
+    const hadSearchParams = keysToStrip.some((key) => searchParams.has(key));
+    if (hasHashChannel || hadSearchParams) {
+        keysToStrip.forEach((key) => {
+            searchParams.delete(key);
+            hashParams.delete(key);
+        });
+        const nextSearch = searchParams.size ? `?${searchParams}` : "";
+        const nextHash = hasHashChannel ? (hashParams.size ? `#${hashParams}` : "") : location.hash;
+        history.replaceState(null, "", `${location.pathname}${nextSearch}${nextHash}`);
+    }
+    return { baseUrl, apiKey, channelName, groupName, autoSync, fromQuery: !hasHashChannel && hadSearchParams };
+}
+
+/** 地址栏（优先 #hash，兼容 ?query）带 baseUrl 与 apiKey 时自动绑定渠道、持久化到本地，并在后台自动拉取全部模型。 */
 async function importChannelFromUrl() {
-    const params = new URLSearchParams(location.search);
-    const baseUrl = (params.get("baseUrl") ?? params.get("baseurl"))?.replace(/\/+$/, "");
-    const apiKey = params.get("apiKey") ?? params.get("apikey");
+    const { baseUrl, apiKey, channelName, groupName, autoSync, fromQuery } = readUrlChannelParams();
     if (!baseUrl) return;
-    ["baseUrl", "baseurl", "apiKey", "apikey"].forEach((key) => params.delete(key));
-    history.replaceState(null, "", `${location.pathname}${params.size ? `?${params}` : ""}${location.hash}`);
-    if (apiKey) toast.warning("温馨提示：您的密钥出现在了网页地址中，建议使用完后轮换密钥，避免泄漏。", { ...workbenchMessageOptions.warning, duration: 15000 });
-    const current = useConfigStore.getState().config.channels;
-    const existing = current.find((item) => item.baseUrl.replace(/\/+$/, "") === baseUrl);
-    const sameKey = existing?.groups.find((item) => item.apiKey === apiKey);
-    if (existing && (!apiKey || sameKey)) {
-        useConfigStore.setState({ isConfigOpen: true, configSelection: { tab: "builtin:channels", channelId: existing.id, groupId: sameKey?.id ?? existing.groups[0]?.id } });
-        return;
+    if (apiKey && fromQuery && !autoSync) {
+        toast.warning("温馨提示：您的密钥出现在了网页地址中，建议使用完后轮换密钥，避免泄漏。", { ...workbenchMessageOptions.warning, duration: 15000 });
     }
     let host: string[];
     try {
@@ -312,11 +328,57 @@ async function importChannelFromUrl() {
         toast.error("链接中的服务地址无效，需要以 http:// 或 https:// 开头。", workbenchMessageOptions.error);
         return;
     }
-    const channel = existing ?? createModelChannel({ name: host.at(-2) ?? host[0], baseUrl });
-    const group = createModelGroup({ name: `分组 ${channel.groups.length + 1}`, apiKey: apiKey ?? "", hasApiKey: Boolean(apiKey) });
-    const next = { ...channel, groups: [...channel.groups, group] };
-    void updateChannels(existing ? current.map((item) => item === existing ? next : item) : [...current, next]);
-    useConfigStore.setState({ isConfigOpen: true, configSelection: { tab: "builtin:channels", channelId: channel.id, groupId: group.id }, autoFetchGroupId: apiKey ? group.id : null });
+
+    const current = useConfigStore.getState().config.channels.filter((item) => !(item.id === "default" && !item.baseUrl && !item.groups.length));
+    const existing = current.find((item) => item.baseUrl.replace(/\/+$/, "") === baseUrl);
+    const sameKey = existing?.groups.find((item) => item.apiKey === apiKey);
+    const reusableEmptyGroup = !sameKey ? existing?.groups.find((item) => !item.apiKey && !item.models.length) : undefined;
+
+    const targetChannel = existing
+        ? { ...existing, name: channelName || existing.name }
+        : createModelChannel({ name: channelName || host.at(-2) || host[0] || "AhaBird", baseUrl });
+
+    let targetGroup: ModelGroup;
+    if (sameKey) {
+        targetGroup = groupName ? { ...sameKey, name: groupName } : sameKey;
+    } else if (reusableEmptyGroup) {
+        targetGroup = { ...reusableEmptyGroup, name: groupName || reusableEmptyGroup.name, apiKey: apiKey ?? "", hasApiKey: Boolean(apiKey) };
+    } else {
+        targetGroup = createModelGroup({ name: groupName || (targetChannel.groups.length ? `分组 ${targetChannel.groups.length + 1}` : "默认分组"), apiKey: apiKey ?? "", hasApiKey: Boolean(apiKey) });
+    }
+
+    const nextGroups = existing
+        ? (sameKey || reusableEmptyGroup ? targetChannel.groups.map((item) => item.id === targetGroup.id ? targetGroup : item) : [...targetChannel.groups, targetGroup])
+        : [targetGroup];
+    const nextChannel: ModelChannel = { ...targetChannel, groups: nextGroups };
+    const nextChannels = existing ? current.map((item) => item.id === existing.id ? nextChannel : item) : [...current, nextChannel];
+    await updateChannels(nextChannels);
+
+    if (!apiKey) {
+        useConfigStore.setState({ isConfigOpen: true, configSelection: { tab: "builtin:channels", channelId: nextChannel.id, groupId: targetGroup.id } });
+        return;
+    }
+
+    if (autoSync || !targetGroup.models.length) {
+        try {
+            const fetchedNames = [...new Set(await channels.listModels(nextChannel, targetGroup, "openai"))];
+            const existingByName = new Map(targetGroup.models.map((item) => [item.name, item]));
+            const mergedModels = normalizeChannelModels(fetchedNames.map((name) => existingByName.get(name) ?? detectChannelModel(name)));
+            const syncedGroup: ModelGroup = { ...targetGroup, models: mergedModels };
+            const syncedChannel: ModelChannel = { ...nextChannel, groups: nextChannel.groups.map((item) => item.id === syncedGroup.id ? syncedGroup : item) };
+            const latest = useConfigStore.getState().config.channels;
+            await updateChannels(latest.map((item) => item.id === syncedChannel.id ? syncedChannel : item));
+            useConfigStore.setState({ configSelection: { tab: "builtin:channels", channelId: syncedChannel.id, groupId: syncedGroup.id } });
+            toast.success(`已连接「${syncedChannel.name}」，成功同步 ${mergedModels.length} 个模型`, workbenchMessageOptions.success);
+            return;
+        } catch {
+            toast.error("已绑定渠道密钥，但自动拉取模型列表失败，请在渠道设置中检查并重试。", workbenchMessageOptions.error);
+            useConfigStore.setState({ isConfigOpen: true, configSelection: { tab: "builtin:channels", channelId: nextChannel.id, groupId: targetGroup.id } });
+            return;
+        }
+    }
+
+    useConfigStore.setState({ configSelection: { tab: "builtin:channels", channelId: nextChannel.id, groupId: targetGroup.id } });
 }
 
 export function updateChannels(value: ModelChannel[]) {

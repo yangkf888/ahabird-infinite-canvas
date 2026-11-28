@@ -885,6 +885,120 @@ for (const response of [{ status: "expired" }, { status: "done", video: { url: v
     });
 }
 
+fixtures.push(
+    {
+        id: "ahabird-image",
+        cases: [
+            {
+                name: "文生图 JSON 请求与结果解析",
+                input: { model: "gpt-image-2" },
+                steps: [{
+                    method: "post", url: root + "/v1/images/generations", headers: bearer,
+                    data: { model: "gpt-image-2", prompt: "测试提示词", size: "1024x1024", n: 1, quality: "high" },
+                    response: { data: [{ url: imageUrl }] },
+                }],
+                result: [{ url: imageUrl }],
+            },
+            {
+                name: "图生图按文档 images[].image_url 提交",
+                input: { model: "gpt-image-2", images: [imageUrl] },
+                steps: [{
+                    method: "post", url: root + "/v1/images/edits", headers: bearer,
+                    data: { model: "gpt-image-2", prompt: "测试提示词", size: "1024x1024", n: 1, quality: "high", images: [{ image_url: imageUrl }] },
+                    response: { data: [{ b64_json: "AA==" }] },
+                }],
+                result: [{ b64_json: "AA==" }],
+            },
+            {
+                name: "Seedream 4.5 自动放大最小尺寸且使用 image[] 与组图参数",
+                input: { model: "doubao-seedream-4-5-251128", images: [imageUrl], options: { count: 2 } },
+                steps: [{
+                    method: "post", url: root + "/v1/images/edits", headers: bearer,
+                    data: {
+                        model: "doubao-seedream-4-5-251128",
+                        prompt: "测试提示词",
+                        size: "1920x1920",
+                        n: 1,
+                        sequential_image_generation: "auto",
+                        sequential_image_generation_options: { max_images: 2 },
+                        image: [imageUrl],
+                    },
+                    response: { data: [{ url: imageUrl }, { url: lastImageUrl }] },
+                }],
+                result: [{ url: imageUrl }, { url: lastImageUrl }],
+            },
+        ],
+    },
+    {
+        id: "ahabird-video",
+        cases: [
+            {
+                name: "通用视频 JSON 创建（含多图与音视频参考）",
+                input: { model: "Seedance-2.5-720p-flash", images: [imageUrl], videos: [videoUrl], audios: [audioUrl] },
+                steps: [{
+                    method: "post", url: root + "/v1/videos", headers: bearer,
+                    data: {
+                        model: "Seedance-2.5-720p-flash",
+                        prompt: "测试提示词",
+                        seconds: 6,
+                        ratio: "16:9",
+                        resolution: "720p",
+                        images: [imageUrl],
+                        videos: [videoUrl],
+                        audios: [audioUrl],
+                    },
+                    response: { id: "task_123", task_id: "task_123", status: "queued" },
+                }],
+                result: { id: "task_123" },
+            },
+            {
+                name: "Sora/Veo/Kling 单图使用 input_reference",
+                input: { model: "sora-2", images: [imageUrl] },
+                steps: [{
+                    method: "post", url: root + "/v1/videos", headers: bearer,
+                    data: {
+                        model: "sora-2",
+                        prompt: "测试提示词",
+                        seconds: 6,
+                        ratio: "16:9",
+                        resolution: "720p",
+                        input_reference: imageUrl,
+                    },
+                    response: { task_id: "task_sora_1" },
+                }],
+                result: { id: "task_sora_1" },
+            },
+            {
+                name: "download_ready 为 false 时继续轮询",
+                input: { taskId: "task_123" },
+                steps: [{
+                    method: "get", url: root + "/v1/videos/task_123", headers: bearer,
+                    response: { id: "task_123", status: "completed", download_ready: false },
+                }],
+                result: { status: "pending" },
+            },
+            {
+                name: "download_ready 就绪后返回 video_url",
+                input: { taskId: "task_123" },
+                steps: [{
+                    method: "get", url: root + "/v1/videos/task_123", headers: bearer,
+                    response: { id: "task_123", status: "completed", download_ready: true, video_url: videoUrl },
+                }],
+                result: { status: "completed", result: { url: videoUrl } },
+            },
+            {
+                name: "完成但无直链时回退 /content 下载",
+                input: { taskId: "task_123" },
+                steps: [
+                    { method: "get", url: root + "/v1/videos/task_123", headers: bearer, response: { id: "task_123", status: "completed" } },
+                    { method: "get", url: root + "/v1/videos/task_123/content", headers: bearer, responseType: "blob", response: videoBlob },
+                ],
+                result: { status: "completed", result: videoBlob },
+            },
+        ],
+    },
+);
+
 test("每个内置脚本都有独立输入输出样例，且 ID 不重复", () => {
     const actual = builtinCallScripts.map((script) => script.id).sort();
     const covered = fixtures.map((fixture) => fixture.id).sort();
