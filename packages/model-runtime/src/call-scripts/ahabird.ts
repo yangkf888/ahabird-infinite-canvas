@@ -81,12 +81,14 @@ return data.data || data.images || data.results;`),
 if (taskId) {
     const raw = await utils.http.get("/videos/" + encodeURIComponent(taskId));
     if (raw.error || (raw.code !== undefined && raw.code !== 0 && raw.code !== "0")) {
-        return { status: "failed" };
+        const detail = typeof raw.error === "string" ? raw.error : raw.error?.message || raw.message;
+        return detail ? { status: "failed", message: detail } : { status: "failed" };
     }
     const state = raw.code !== undefined && raw.data ? raw.data : raw;
     const status = String(state.status || "").toLowerCase();
     if (["failed", "cancelled", "expired"].includes(status)) {
-        return { status: "failed" };
+        const detail = typeof state.error === "string" ? state.error : state.error?.message || state.fail_reason || state.message;
+        return detail ? { status: "failed", message: detail } : { status: "failed" };
     }
     if (state.download_ready === false) {
         return { status: "pending" };
@@ -153,11 +155,12 @@ if (audioUrls.length) {
 
 const created = await utils.http.post("/videos", body);
 if (created.error || (created.code !== undefined && created.code !== 0 && created.code !== "0")) {
-    throw new Error("video request failed");
+    const detail = typeof created.error === "string" ? created.error : created.error?.message || created.message;
+    throw new Error(detail ? "video request failed: " + detail : "video request failed", { cause: { data: created } });
 }
 const createdId = created.task_id || created.id || created.data?.task_id || created.data?.id;
 if (!createdId) {
-    throw new Error("video request failed");
+    throw new Error(created.message ? "video request failed: " + created.message : "video request failed", { cause: { data: created } });
 }
 return { id: createdId };`),
     },

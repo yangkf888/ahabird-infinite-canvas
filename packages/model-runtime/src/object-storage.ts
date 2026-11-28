@@ -42,6 +42,63 @@ function gatewayApiRoot(baseUrl: string) {
     return base.toLowerCase().endsWith("/v1") ? base : `${base}/v1`;
 }
 
+function sleepWithSignal(ms: number, signal?: AbortSignal) {
+    return new Promise<void>((resolve, reject) => {
+        if (signal?.aborted) {
+            reject(new DOMException("Aborted", "AbortError"));
+            return;
+        }
+        const onAbort = () => {
+            clearTimeout(timer);
+            reject(new DOMException("Aborted", "AbortError"));
+        };
+        const timer = setTimeout(() => {
+            signal?.removeEventListener("abort", onAbort);
+            resolve();
+        }, ms);
+        signal?.addEventListener("abort", onAbort, { once: true });
+    });
+}
+
+async function readGatewayResponseData(response: Response): Promise<unknown> {
+    try {
+        if (response.headers?.get("content-type")?.includes("json")) {
+            return await response.json();
+        }
+        const text = await response.text();
+        return text ? { message: text } : undefined;
+    } catch {
+        return undefined;
+    }
+}
+
+function parseRetryDelayMs(response: Response, attempt: number): number {
+    const retryAfter = Number(response.headers?.get("retry-after"));
+    if (Number.isFinite(retryAfter) && retryAfter > 0) {
+        return Math.min(10000, Math.ceil(retryAfter * 1000));
+    }
+    return [500, 1000, 2000][attempt] ?? 2000;
+}
+
+async function fetchGatewayWithRetry(
+    url: string,
+    init: RequestInit,
+    signal?: AbortSignal,
+    shouldRetryPending?: (status: number, data: unknown) => boolean,
+): Promise<{ response: Response; errorData?: unknown }> {
+    for (let attempt = 0; ; attempt++) {
+        const response = await fetch(url, { ...init, signal });
+        if (response.ok) return { response };
+        const data = await readGatewayResponseData(response);
+        const isPending = Boolean(shouldRetryPending?.(response.status, data));
+        if ((response.status === 429 || isPending) && attempt < 3) {
+            await sleepWithSignal(parseRetryDelayMs(response, attempt), signal);
+            continue;
+        }
+        return { response, errorData: data };
+    }
+}
+
 /**
  * 通过中转站内置临时媒体接口（/v1/media/uploads -> 直传 -> /complete）将本地素材转为公网临时 URL。
  */
@@ -62,14 +119,17 @@ export async function uploadGatewayMedia(
         const contentType = normalizeGatewayMimeType(blob.type, source);
         const apiRoot = gatewayApiRoot(gateway.baseUrl);
         const authHeaders = { Authorization: `Bearer ${gateway.apiKey}` };
-        const ticketRes = await fetch(mapUrl(`${apiRoot}/media/uploads`), {
-            method: "POST",
-            headers: { ...authHeaders, "Content-Type": "application/json" },
-            body: JSON.stringify({ size: blob.size, content_type: contentType }),
+        const { response: ticketRes, errorData: ticketErrorData } = await fetchGatewayWithRetry(
+            mapUrl(`${apiRoot}/media/uploads`),
+            {
+                method: "POST",
+                headers: { ...authHeaders, "Content-Type": "application/json" },
+                body: JSON.stringify({ size: blob.size, content_type: contentType }),
+            },
             signal,
-        });
+        );
         if (!ticketRes.ok) {
-            throw new Error(`Media upload ticket failed (${ticketRes.status})`);
+            throw new Error(`Media upload ticket failed (${ticketRes.status})`, { cause: { status: ticketRes.status, data: ticketErrorData } });
         }
         const ticket = (await ticketRes.json()) as {
             media_id?: string;
@@ -78,22 +138,33 @@ export async function uploadGatewayMedia(
         if (!ticket.media_id || !ticket.upload?.url) {
             throw new Error("Invalid media upload ticket");
         }
+        const uploadHeaders = ticket.upload.headers && Object.keys(ticket.upload.headers).length ? ticket.upload.headers : { "Content-Type": contentType };
         const uploadRes = await fetch(mapUrl(ticket.upload.url), {
             method: ticket.upload.method || "PUT",
-            headers: ticket.upload.headers || { "Content-Type": contentType },
+            headers: uploadHeaders,
             body: blob,
+            credentials: "omit",
             signal,
         });
         if (!uploadRes.ok) {
-            throw new Error(`Media direct upload failed (${uploadRes.status})`);
+            const uploadErrorData = await readGatewayResponseData(uploadRes);
+            throw new Error(`Media direct upload failed (${uploadRes.status})`, { cause: { status: uploadRes.status, data: uploadErrorData } });
         }
-        const completeRes = await fetch(mapUrl(`${apiRoot}/media/${encodeURIComponent(ticket.media_id)}/complete`), {
-            method: "POST",
-            headers: authHeaders,
+        const { response: completeRes, errorData: completeErrorData } = await fetchGatewayWithRetry(
+            mapUrl(`${apiRoot}/media/${encodeURIComponent(ticket.media_id)}/complete`),
+            {
+                method: "POST",
+                headers: authHeaders,
+            },
             signal,
-        });
+            (status, data) => {
+                if (status === 425) return true;
+                const code = (data as { error?: { code?: string } } | undefined)?.error?.code;
+                return code === "media_pending";
+            },
+        );
         if (!completeRes.ok) {
-            throw new Error(`Media upload complete failed (${completeRes.status})`);
+            throw new Error(`Media upload complete failed (${completeRes.status})`, { cause: { status: completeRes.status, data: completeErrorData } });
         }
         const view = (await completeRes.json()) as { url?: string };
         if (!view.url) {
@@ -103,7 +174,8 @@ export async function uploadGatewayMedia(
     } catch (error) {
         signal?.throwIfAborted();
         if (error instanceof Error && error.message === "SCRIPT_STORAGE_REQUIRED") throw error;
-        throw new Error("SCRIPT_STORAGE_UPLOAD_FAILED", { cause: error });
+        const responseCause = error instanceof Error ? (error.cause as { status?: number; data?: unknown } | undefined) : undefined;
+        throw new Error("SCRIPT_STORAGE_UPLOAD_FAILED", { cause: responseCause?.status !== undefined ? responseCause : error });
     }
 }
 

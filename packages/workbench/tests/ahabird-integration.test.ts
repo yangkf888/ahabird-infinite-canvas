@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { toModelError } from "@infinite-canvas/model-runtime/execute";
 import { uploadGatewayMedia } from "@infinite-canvas/model-runtime/object-storage";
 import { defaultCallScriptId, detectChannelModel, guessCapability, upgradeDefaultChannelModel } from "../src/lib/model-utils.ts";
 
@@ -76,6 +77,84 @@ test("uploadGatewayMedia skips public URLs and uploads local blobs via /v1/media
         assert.equal(calls[0].body, JSON.stringify({ size: blob.size, content_type: "image/jpeg" }));
         assert.equal(calls[1].method, "PUT");
         assert.equal(calls[2].method, "POST");
+    } finally {
+        globalThis.fetch = originalFetch;
+    }
+});
+
+test("uploadGatewayMedia retries 429/media_pending and preserves gateway error details for toModelError", async () => {
+    let ticketAttempts = 0;
+    let completeAttempts = 0;
+    let uploadCredentials: RequestCredentials | undefined;
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url === "https://api.ahabird.com/v1/media/uploads") {
+            ticketAttempts += 1;
+            if (ticketAttempts === 1) {
+                return new Response(JSON.stringify({ error: { message: "rate limited" } }), {
+                    status: 429,
+                    headers: { "Content-Type": "application/json", "Retry-After": "0.01" },
+                });
+            }
+            return new Response(JSON.stringify({
+                media_id: "med_retry",
+                upload: { method: "PUT", url: "https://storage.example.com/upload/med_retry", headers: { "Content-Type": "image/png" } },
+            }), { status: 201, headers: { "Content-Type": "application/json" } });
+        }
+        if (url === "https://storage.example.com/upload/med_retry") {
+            uploadCredentials = init?.credentials;
+            return new Response(null, { status: 200 });
+        }
+        if (url === "https://api.ahabird.com/v1/media/med_retry/complete") {
+            completeAttempts += 1;
+            if (completeAttempts === 1) {
+                return new Response(JSON.stringify({ error: { code: "media_pending", message: "pending" } }), {
+                    status: 425,
+                    headers: { "Content-Type": "application/json" },
+                });
+            }
+            return new Response(JSON.stringify({ media_id: "med_retry", url: "https://cdn.ahabird.com/med_retry.png" }), {
+                status: 200,
+                headers: { "Content-Type": "application/json" },
+            });
+        }
+        throw new Error(`Unexpected fetch: ${url}`);
+    }) as typeof fetch;
+
+    try {
+        const blob = new Blob(["png"], { type: "image/png" });
+        const url = await uploadGatewayMedia(
+            blob,
+            { baseUrl: "https://api.ahabird.com", apiKey: "sk-test" },
+            async (source) => source as Blob,
+            (target) => target,
+        );
+        assert.equal(url, "https://cdn.ahabird.com/med_retry.png");
+        assert.equal(ticketAttempts, 2);
+        assert.equal(completeAttempts, 2);
+        assert.equal(uploadCredentials, "omit");
+
+        globalThis.fetch = (async () => new Response(JSON.stringify({ error: { message: "temporary media unavailable" } }), {
+            status: 503,
+            headers: { "Content-Type": "application/json" },
+        })) as typeof fetch;
+
+        await assert.rejects(
+            () => uploadGatewayMedia(
+                blob,
+                { baseUrl: "https://api.ahabird.com", apiKey: "sk-test" },
+                async (source) => source as Blob,
+                (target) => target,
+            ).catch((error) => {
+                throw toModelError(error);
+            }),
+            (error: unknown) => {
+                assert.ok(error instanceof Error);
+                assert.equal(error.message, "temporary media unavailable");
+                return true;
+            },
+        );
     } finally {
         globalThis.fetch = originalFetch;
     }

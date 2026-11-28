@@ -995,6 +995,31 @@ fixtures.push(
                 ],
                 result: { status: "completed", result: videoBlob },
             },
+            {
+                name: "任务失败时保留失败原因",
+                input: { taskId: "task_123" },
+                steps: [{
+                    method: "get", url: root + "/v1/videos/task_123", headers: bearer,
+                    response: { id: "task_123", status: "failed", fail_reason: "unsupported duration" },
+                }],
+                result: { status: "failed", message: "unsupported duration" },
+            },
+            {
+                name: "提交返回业务错误时抛出详细错误",
+                input: { model: "LJ-wan-3.0-480p" },
+                steps: [{
+                    method: "post", url: root + "/v1/videos", headers: bearer,
+                    data: {
+                        model: "LJ-wan-3.0-480p",
+                        prompt: "测试提示词",
+                        seconds: 6,
+                        ratio: "16:9",
+                        resolution: "720p",
+                    },
+                    response: { error: { message: "duration 20 not supported" } },
+                }],
+                error: /video request failed: duration 20 not supported/,
+            },
         ],
     },
 );
