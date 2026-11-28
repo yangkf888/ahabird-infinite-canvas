@@ -1,7 +1,7 @@
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Link, useLocation, useMatch } from "react-router-dom";
-import { Puzzle } from "lucide-react";
+import { ExternalLink, Puzzle } from "lucide-react";
 import type { PluginLayout, PluginLayoutProps } from "@infinite-canvas/plugin-sdk";
 import { layouts, pages } from "@infinite-canvas/plugin-sdk/builtin";
 import type { RegisteredContribution, ScopeBinding } from "@infinite-canvas/plugin-sdk/runtime";
@@ -26,6 +26,20 @@ import { usePluginViewScope } from "@workbench/hooks/use-plugin-view-scope";
 const brand = <Link to="/" className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap text-base font-medium tracking-tight">
     <img src="/ahabird-logo.png" alt="" className="size-6 shrink-0 object-contain" />灵光画布
 </Link>;
+
+const homeTopNotice = <span className="inline-flex items-center gap-1.5">
+    <span className="inline-block size-1.5 shrink-0 rounded-full bg-emerald-500/80" aria-hidden="true" />
+    <span>当前为纯本地 Web 画布，数据仅存于本机浏览器；如需云端画布请前往</span>
+    <a
+        href="https://ahabird.com"
+        target="_blank"
+        rel="noopener noreferrer"
+        className="inline-flex items-center gap-0.5 font-medium text-foreground underline decoration-border underline-offset-4 transition-colors hover:text-primary hover:decoration-primary"
+    >
+        <span>灵光鸟SaaS站</span>
+        <ExternalLink className="size-3 shrink-0" aria-hidden="true" />
+    </a>
+</span>;
 
 type NavigationEntry = Omit<PluginLayoutProps["items"][number], "label"> & {
     hidden?: boolean;
@@ -102,7 +116,7 @@ export default function UserLayout({ children }: { children: ReactNode }) {
     const standard = <div className="flex h-full min-h-0 min-w-0">
         {sidebar && isDesktop ? <AppSidebar items={items} brand={brand} collapsed={sidebarCollapsed} onToggle={toggleSidebar} /> : null}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-            {sidebar && isDesktop ? <AppTopBar actions={actions} /> : sidebar && !isDesktop ? <div>{navigation}</div> : null}
+            {sidebar && isDesktop ? <AppTopBar notice={pathname === "/" ? homeTopNotice : undefined} actions={actions} /> : sidebar && !isDesktop ? <div>{navigation}</div> : null}
             {page}
         </div>
     </div>;
