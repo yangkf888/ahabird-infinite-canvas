@@ -15,8 +15,123 @@
                 document.documentElement.style.colorScheme = t;
             } catch (e) {}
         </script>
+        <style>
+            #app-splash {
+                position: fixed;
+                inset: 0;
+                z-index: 9999;
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                justify-content: center;
+                gap: 20px;
+                background-color: #fafafa;
+                background-image: radial-gradient(#e5e7eb 1px, transparent 1px);
+                background-size: 16px 16px;
+                color: #18181b;
+                font-family: "SF Pro Display", "SF Pro Text", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+                transition: opacity 320ms cubic-bezier(0.22, 1, 0.36, 1), transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
+            }
+            html.dark #app-splash {
+                background-color: #09090b;
+                background-image: radial-gradient(rgba(245, 245, 244, 0.14) 1px, transparent 1px);
+                color: #f4f4f5;
+            }
+            #app-splash.is-leaving {
+                opacity: 0;
+                transform: scale(1.015);
+                pointer-events: none;
+            }
+            #app-splash .splash-badge {
+                position: relative;
+                display: grid;
+                place-items: center;
+                width: 96px;
+                height: 96px;
+                border-radius: 28px;
+                background: rgba(255, 255, 255, 0.85);
+                border: 1px solid rgba(24, 24, 27, 0.08);
+                box-shadow: 0 20px 50px rgba(0, 0, 0, 0.08);
+                animation: splash-float 2.6s ease-in-out infinite;
+            }
+            html.dark #app-splash .splash-badge {
+                background: rgba(24, 24, 27, 0.85);
+                border: 1px solid rgba(255, 255, 255, 0.1);
+                box-shadow: 0 20px 60px rgba(0, 0, 0, 0.55);
+            }
+            #app-splash .splash-badge::before {
+                content: "";
+                position: absolute;
+                inset: -14px;
+                border-radius: 36px;
+                background: conic-gradient(from 0deg, rgba(56, 189, 248, 0.38), rgba(251, 146, 60, 0.42), rgba(56, 189, 248, 0.38));
+                filter: blur(18px);
+                opacity: 0.7;
+                z-index: -1;
+                animation: splash-pulse 2.6s ease-in-out infinite;
+            }
+            #app-splash .splash-logo {
+                width: 60px;
+                height: 60px;
+                object-fit: contain;
+            }
+            #app-splash .splash-title {
+                margin: 0;
+                font-size: 20px;
+                font-weight: 600;
+                letter-spacing: -0.02em;
+            }
+            #app-splash .splash-subtitle {
+                margin: 4px 0 0;
+                font-size: 13px;
+                color: #71717a;
+            }
+            html.dark #app-splash .splash-subtitle {
+                color: #a1a1aa;
+            }
+            #app-splash .splash-bar {
+                position: relative;
+                width: 180px;
+                height: 3px;
+                border-radius: 999px;
+                overflow: hidden;
+                background: rgba(113, 113, 122, 0.22);
+            }
+            #app-splash .splash-bar::after {
+                content: "";
+                position: absolute;
+                inset-block: 0;
+                left: -45%;
+                width: 45%;
+                border-radius: 999px;
+                background: linear-gradient(90deg, #38bdf8, #fb923c);
+                animation: splash-sweep 1.25s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+            }
+            @keyframes splash-float {
+                0%, 100% { transform: translateY(0px); }
+                50% { transform: translateY(-5px); }
+            }
+            @keyframes splash-pulse {
+                0%, 100% { opacity: 0.5; transform: scale(0.96); }
+                50% { opacity: 0.85; transform: scale(1.04); }
+            }
+            @keyframes splash-sweep {
+                0% { left: -45%; }
+                100% { left: 105%; }
+            }
+        </style>
     </head>
     <body class="bg-background text-foreground antialiased">
+        <div id="app-splash" role="status" aria-live="polite" aria-label="正在加载灵光画布">
+            <div class="splash-badge">
+                <img class="splash-logo" src="/ahabird-logo.png" alt="灵光画布" />
+            </div>
+            <div style="text-align: center;">
+                <p class="splash-title">灵光画布</p>
+                <p class="splash-subtitle">正在初始化 AI 创作工作台…</p>
+            </div>
+            <div class="splash-bar" aria-hidden="true"></div>
+        </div>
         <div id="root"></div>
         <script src="/config.js"></script>
         <script type="module" src="/src/main.tsx"></script>

@@ -23,3 +23,13 @@ createRoot(document.getElementById("root")!).render(
         </NavigationContext.Provider>
     </React.StrictMode>,
 );
+
+const splash = document.getElementById("app-splash");
+if (splash) {
+    requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+            splash.classList.add("is-leaving");
+            window.setTimeout(() => splash.remove(), 340);
+        });
+    });
+}
