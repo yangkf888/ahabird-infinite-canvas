@@ -56,7 +56,7 @@ export function CreateComposer({ type, onTypeChange, prompt, onPromptChange, ref
     const modelKey = type === "agent" ? "textModel" : type === "image" ? "imageModel" : type === "video" ? "videoModel" : "audioModel";
     return (
         <div className={inline ? "relative w-full" : "pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-background via-background to-transparent px-3 pb-3 pt-12 sm:px-6 sm:pb-5"}>
-            <div className="pointer-events-auto mx-auto max-w-[1000px] rounded-[24px] border bg-card px-3 pb-3 pt-3 sm:px-4 shadow-[0_16px_50px_rgba(0,0,0,0.09)]">
+            <div className="pointer-events-auto mx-auto max-w-[1160px] rounded-[24px] border bg-card px-3 pb-3 pt-3 sm:px-4 shadow-[0_16px_50px_rgba(0,0,0,0.09)]">
                 <div
                     className="flex min-h-[84px] items-center gap-3 overflow-x-auto px-1 py-2"
                     onDragOver={(event) => event.preventDefault()}
@@ -108,7 +108,7 @@ export function CreateComposer({ type, onTypeChange, prompt, onPromptChange, ref
                     onChange={onPromptChange}
                     onSubmit={onGenerate}
                 />
-                <div className="mt-1.5 flex items-center gap-1.5 sm:flex-wrap sm:gap-2">
+                <div className="mt-1.5 flex flex-wrap items-center gap-1.5 sm:gap-2 md:flex-nowrap">
                     <Select value={type} onValueChange={(value) => onTypeChange(value as CreateMode)}>
                         <SelectTrigger size="sm" aria-label="创作类型" className="shrink-0 rounded-full sm:hidden"><SelectValue /></SelectTrigger>
                         <SelectContent>{createTypes.map(([value, , short]) => <SelectItem key={value} value={value}>{short}</SelectItem>)}</SelectContent>
@@ -136,7 +136,7 @@ export function CreateComposer({ type, onTypeChange, prompt, onPromptChange, ref
                         value={type === "agent" ? config.textModel : config[modelKey] || config.model}
                         capability={type === "agent" ? "text" : type}
                         onChange={(model) => updateConfig(modelKey, model)}
-                        className="min-w-0 flex-1 sm:max-w-[220px] sm:min-w-[9rem] sm:flex-none"
+                        className="min-w-0 flex-1 max-w-[220px] sm:min-w-[8rem]"
                         onMissingConfig={() => openConfigDialog(false)}
                     />
                     {type === "agent" ? <CreateAgentSettings /> : <Popover>
