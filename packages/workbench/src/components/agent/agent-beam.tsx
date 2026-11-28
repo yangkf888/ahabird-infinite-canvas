@@ -54,7 +54,7 @@ export function AgentBeam() {
                 })}
             </svg>
             <div className="flex flex-col gap-5">{agents.slice(0, 3).map((name, index) => icon(name, index))}</div>
-            <Node className="size-16" ref={(element) => { nodes.current[agents.length] = element; }}><img src="/logo.png" alt="" className="size-9 shrink-0 object-contain" /></Node>
+            <Node className="size-16" ref={(element) => { nodes.current[agents.length] = element; }}><img src="/ahabird-logo.png" alt="" className="size-9 shrink-0 object-contain" /></Node>
             <div className="flex flex-col gap-5">{agents.slice(3).map((name, index) => icon(name, index + 3))}</div>
         </div>
     );
