@@ -71,7 +71,7 @@ export function ModelPicker({ id, config, value, onChange, capability, className
                         // 打开时确定方向，之后筛选不再触发翻转。
                         const spaceBelow = window.innerHeight - rect.bottom;
                         const width = Math.max(320, rect.width);
-                        setSide(spaceBelow >= 360 || spaceBelow >= rect.top ? "bottom" : "top");
+                        setSide(spaceBelow >= 430 || spaceBelow >= rect.top ? "bottom" : "top");
                         setAlign(rect.left + width > window.innerWidth - 12 && rect.right - width >= 12 ? "end" : "start");
                     }
                 }
@@ -138,7 +138,7 @@ export function ModelPicker({ id, config, value, onChange, capability, className
                         className="h-8 border-0 bg-transparent px-2 shadow-none focus-visible:ring-0 dark:bg-transparent"
                     />
                 </div>
-                <div ref={list} role="listbox" aria-label="模型列表" className="thin-scrollbar max-h-[min(18rem,calc(var(--radix-popover-content-available-height)_-_3rem))] overflow-y-auto overscroll-contain p-1">
+                <div ref={list} role="listbox" aria-label="模型列表" className="thin-scrollbar max-h-[min(24rem,calc(var(--radix-popover-content-available-height)_-_3rem))] overflow-y-auto overscroll-contain p-1">
                     {visibleOptions.map((model, index) => (
                         <button
                             key={model}

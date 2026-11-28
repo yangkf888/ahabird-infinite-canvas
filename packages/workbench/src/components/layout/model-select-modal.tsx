@@ -8,7 +8,7 @@ import { useRef, useState } from "react";
 import { ModelIcon } from "@workbench/components/model-icon";
 import styles from "./app-config-modal.module.css";
 
-export type FetchedModelList = { models: string[]; trigger: HTMLButtonElement; signal: AbortSignal };
+export type FetchedModelList = { models: string[]; endpointsByName?: Map<string, string[]>; trigger: HTMLButtonElement; signal: AbortSignal };
 
 export function ModelSelectModal({ group, models, trigger, signal, onConfirm, onClose }: FetchedModelList & { group: ModelGroup; onConfirm: (names: string[]) => void; onClose: () => void }) {
     const dismissed = useRef(false);

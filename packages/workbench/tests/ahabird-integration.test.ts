@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { uploadGatewayMedia } from "@infinite-canvas/model-runtime/object-storage";
-import { defaultCallScriptId, detectChannelModel, guessCapability } from "../src/lib/model-utils.ts";
+import { defaultCallScriptId, detectChannelModel, guessCapability, upgradeDefaultChannelModel } from "../src/lib/model-utils.ts";
 
 test("detectChannelModel routes AhaBird text, image, and video models accurately", () => {
     assert.deepEqual(detectChannelModel("gpt-image-2"), { name: "gpt-image-2", capability: "image", scriptId: "ahabird-image" });
@@ -13,6 +13,14 @@ test("detectChannelModel routes AhaBird text, image, and video models accurately
     assert.deepEqual(detectChannelModel("veo-3.1-generate-preview"), { name: "veo-3.1-generate-preview", capability: "video", scriptId: "ahabird-video" });
     assert.deepEqual(detectChannelModel("kling-v3"), { name: "kling-v3", capability: "video", scriptId: "ahabird-video" });
     assert.deepEqual(detectChannelModel("MiniMax-H3"), { name: "MiniMax-H3", capability: "video", scriptId: "ahabird-video" });
+    assert.deepEqual(detectChannelModel("H3-768P-28s"), { name: "H3-768P-28s", capability: "video", scriptId: "ahabird-video" });
+    assert.deepEqual(detectChannelModel("LJ-wan-3.0-480p"), { name: "LJ-wan-3.0-480p", capability: "video", scriptId: "ahabird-video" });
+    assert.deepEqual(detectChannelModel("Magi-2"), { name: "Magi-2", capability: "video", scriptId: "ahabird-video" });
+    assert.deepEqual(detectChannelModel("Magi-2-30s"), { name: "Magi-2-30s", capability: "video", scriptId: "ahabird-video" });
+    assert.deepEqual(detectChannelModel("custom-relay-model", ["openai-video"]), { name: "custom-relay-model", capability: "video", scriptId: "ahabird-video" });
+    assert.deepEqual(detectChannelModel("custom-img-model", ["image-generation", "openai"]), { name: "custom-img-model", capability: "image", scriptId: "ahabird-image" });
+    assert.deepEqual(upgradeDefaultChannelModel({ name: "H3-768P-28s", capability: "text", scriptId: "openai-chat-text" }), { name: "H3-768P-28s", capability: "video", scriptId: "ahabird-video" });
+    assert.deepEqual(upgradeDefaultChannelModel({ name: "H3-768P-28s", capability: "text", scriptId: "anthropic-text" }), { name: "H3-768P-28s", capability: "text", scriptId: "anthropic-text" });
     assert.deepEqual(detectChannelModel("viduq3-pro"), { name: "viduq3-pro", capability: "video", scriptId: "ahabird-video" });
     assert.deepEqual(detectChannelModel("doubao-seedance-2-0-260128"), { name: "doubao-seedance-2-0-260128", capability: "video", scriptId: "seedance-video" });
     assert.deepEqual(detectChannelModel("wan3.0-video"), { name: "wan3.0-video", capability: "video", scriptId: "wan-video" });

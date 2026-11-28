@@ -7,7 +7,7 @@ import { toast } from "sonner";
 
 import { createSettingsWriter } from "@workbench/utils/settings-writer";
 import { channels } from "@workbench/services/channels/runtime";
-import { defaultCallScriptId, detectChannelModel } from "@workbench/lib/model-utils";
+import { defaultCallScriptId, detectChannelModel, upgradeDefaultChannelModel } from "@workbench/lib/model-utils";
 import { defaultGenerationOptions, normalizeGenerationOptions, type GenerationOptions } from "@workbench/lib/generation-options";
 import { workbenchMessageOptions } from "@workbench/components/ui/sonner";
 import { listCallScripts } from "./use-call-script-store";
@@ -282,10 +282,27 @@ export const channelWrites = createSettingsWriter(async (value: ModelChannel[]) 
     }
 });
 
+const MODEL_CAPABILITY_HEAL_KEY = "ahabird:healed-video-models-v1";
+
 export async function loadChannelConfig() {
     const saved = await channels.load();
-    const cleaned = (saved ?? []).filter((channel) => !(channel.id === "default" && !channel.baseUrl && !channel.groups.length));
-    const initial = saved === null || cleaned.length !== (saved?.length ?? 0) ? await channels.save(cleaned) : cleaned;
+    let cleaned = (saved ?? []).filter((channel) => !(channel.id === "default" && !channel.baseUrl && !channel.groups.length));
+    let healed = false;
+    if (typeof localStorage !== "undefined" && !localStorage.getItem(MODEL_CAPABILITY_HEAL_KEY)) {
+        cleaned = cleaned.map((channel) => ({
+            ...channel,
+            groups: channel.groups.map((group) => ({
+                ...group,
+                models: group.models.map((model) => {
+                    const next = upgradeDefaultChannelModel(model);
+                    if (next !== model) healed = true;
+                    return next;
+                }),
+            })),
+        }));
+        try { localStorage.setItem(MODEL_CAPABILITY_HEAL_KEY, "1"); } catch { /* ignore */ }
+    }
+    const initial = saved === null || healed || cleaned.length !== (saved?.length ?? 0) ? await channels.save(cleaned) : cleaned;
     useConfigStore.setState((state) => ({ config: withChannels(state.config, initial.map(createModelChannel)) }));
     void importChannelFromUrl();
 }
@@ -361,9 +378,14 @@ async function importChannelFromUrl() {
 
     if (autoSync || !targetGroup.models.length) {
         try {
-            const fetchedNames = [...new Set(await channels.listModels(nextChannel, targetGroup, "openai"))];
+            const fetchedEntries = channels.listModelEntries
+                ? await channels.listModelEntries(nextChannel, targetGroup, "openai")
+                : [...new Set(await channels.listModels(nextChannel, targetGroup, "openai"))].map((name) => ({ name, supportedEndpointTypes: undefined }));
             const existingByName = new Map(targetGroup.models.map((item) => [item.name, item]));
-            const mergedModels = normalizeChannelModels(fetchedNames.map((name) => existingByName.get(name) ?? detectChannelModel(name)));
+            const mergedModels = normalizeChannelModels(fetchedEntries.map(({ name, supportedEndpointTypes }) => {
+                const existingModel = existingByName.get(name);
+                return existingModel ? upgradeDefaultChannelModel(existingModel, supportedEndpointTypes) : detectChannelModel(name, supportedEndpointTypes);
+            }));
             const syncedGroup: ModelGroup = { ...targetGroup, models: mergedModels };
             const syncedChannel: ModelChannel = { ...nextChannel, groups: nextChannel.groups.map((item) => item.id === syncedGroup.id ? syncedGroup : item) };
             const latest = useConfigStore.getState().config.channels;

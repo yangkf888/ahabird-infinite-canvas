@@ -12,7 +12,7 @@ import { toast } from "sonner";
 
 import { ModelIcon } from "@workbench/components/model-icon";
 import { workbenchMessageOptions } from "@workbench/components/ui/sonner";
-import { defaultCallScriptId, detectChannelModel } from "@workbench/lib/model-utils";
+import { defaultCallScriptId, detectChannelModel, upgradeDefaultChannelModel } from "@workbench/lib/model-utils";
 import { channels } from "@workbench/services/channels/runtime";
 import { channelWrites, createModelGroup, useConfigStore } from "@workbench/stores/use-config-store";
 import { listCallScripts, useCallScriptStore } from "@workbench/stores/use-call-script-store";
@@ -79,9 +79,18 @@ export function ChannelEditorPanel({ channel, groupId, onChange, newChannel, spo
         patchGroup({ models: group!.models.filter((model) => !names.has(model.name)) });
         setSelected((current) => new Set([...current].filter((name) => !names.has(name))));
     };
-    const addModels = (names: string[]) => {
+    const addModels = (names: string[], endpointsByName?: Map<string, string[]>) => {
         const current = useConfigStore.getState().config.channels.find((item) => item.id === channel.id)!;
-        onChange({ ...current, groups: current.groups.map((item) => item.id === groupId ? { ...item, models: [...item.models, ...names.filter((name) => !item.models.some((model) => model.name === name)).map(detectChannelModel)] } : item) });
+        onChange({
+            ...current,
+            groups: current.groups.map((item) => item.id === groupId ? {
+                ...item,
+                models: [
+                    ...item.models.map((model) => upgradeDefaultChannelModel(model, endpointsByName?.get(model.name))),
+                    ...names.filter((name) => !item.models.some((model) => model.name === name)).map((name) => detectChannelModel(name, endpointsByName?.get(name))),
+                ],
+            } : item),
+        });
         setSearch("");
     };
     const addManual = () => {
@@ -100,14 +109,30 @@ export function ChannelEditorPanel({ channel, groupId, onChange, newChannel, spo
         setLoading(true);
         try {
             await channelWrites.flush();
-            const models = [...new Set(await channels.listModels(channel, group!, listFormat, controller.signal))];
+            const entries = channels.listModelEntries
+                ? await channels.listModelEntries(channel, group!, listFormat, controller.signal)
+                : [...new Set(await channels.listModels(channel, group!, listFormat, controller.signal))].map((name) => ({ name, supportedEndpointTypes: undefined }));
             if (controller.signal.aborted) return;
+            const models = entries.map((entry) => entry.name);
+            const endpointsByName = new Map(entries.filter((entry) => entry.supportedEndpointTypes?.length).map((entry) => [entry.name, entry.supportedEndpointTypes!]));
             if (!models.length) {
                 toast.info("未获取到可用模型", workbenchMessageOptions.info);
             } else if (models.length > 5) {
-                setFetched({ models, trigger, signal: controller.signal });
+                if (endpointsByName.size && group?.models.some((model) => model.capability === "text" && (!model.scriptId || model.scriptId === "openai-chat-text"))) {
+                    const current = useConfigStore.getState().config.channels.find((item) => item.id === channel.id);
+                    if (current) {
+                        onChange({
+                            ...current,
+                            groups: current.groups.map((item) => item.id === groupId ? {
+                                ...item,
+                                models: item.models.map((model) => upgradeDefaultChannelModel(model, endpointsByName.get(model.name))),
+                            } : item),
+                        });
+                    }
+                }
+                setFetched({ models, endpointsByName, trigger, signal: controller.signal });
             } else {
-                addModels(models);
+                addModels(models, endpointsByName);
                 toast.success(`已拉取 ${models.length} 个模型`, workbenchMessageOptions.success);
             }
         } catch (error) {

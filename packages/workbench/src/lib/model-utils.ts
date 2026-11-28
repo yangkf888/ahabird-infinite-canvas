@@ -1,18 +1,31 @@
+import type { ChannelModel } from "@infinite-canvas/shared/channels";
 import type { ModelCapability } from "@infinite-canvas/shared/models";
 
-const VIDEO_KEYWORDS = ["video", "sora", "veo", "kling", "hailuo", "minimax-h3", "seedance", "vidu", "runway", "luma", "pixverse", "jimeng", "t2v", "i2v", "r2v", "kf2v", "s2v", "gemini-omni", "即梦", "可灵", "海螺"];
+const VIDEO_KEYWORDS = ["video", "sora", "veo", "kling", "hailuo", "minimax-h3", "seedance", "vidu", "runway", "luma", "pixverse", "jimeng", "magi", "cogvideo", "hunyuan-video", "skyreels", "ltx", "mochi", "pika", "t2v", "i2v", "r2v", "kf2v", "s2v", "gemini-omni", "即梦", "可灵", "海螺"];
 const AUDIO_KEYWORDS = ["audio", "tts", "speech", "voice", "music", "sound", "suno", "lyria"];
 const IMAGE_KEYWORDS = ["seedream", "gpt-image", "qwen-image", "image", "dall-e", "dalle", "imagen", "flux", "sdxl", "stable-diffusion", "midjourney", "t2i", "i2i", "nano-banana", "nano_banana", "nano banana", "nanobanana"];
 
+function guessCapabilityFromEndpoints(supportedEndpointTypes?: readonly string[]): ModelCapability | undefined {
+    if (!supportedEndpointTypes?.length) return undefined;
+    const lower = supportedEndpointTypes.map((item) => item.toLowerCase());
+    if (lower.some((item) => item.includes("video"))) return "video";
+    if (lower.some((item) => item === "image-generation" || item.includes("image"))) return "image";
+    if (lower.some((item) => item.includes("audio") || item.includes("speech"))) return "audio";
+    return undefined;
+}
+
 /**
- * 按名称预选新增模型的用途，保存后的用途由用户选择决定。
+ * 按网关端点类型或模型名称预选模型的用途，保存后的用途由用户选择决定。
  */
-export function guessCapability(name: string): ModelCapability {
+export function guessCapability(name: string, supportedEndpointTypes?: readonly string[]): ModelCapability {
+    const endpointCapability = guessCapabilityFromEndpoints(supportedEndpointTypes);
+    if (endpointCapability) return endpointCapability;
     const value = name.toLowerCase();
     if (AUDIO_KEYWORDS.some((keyword) => value.includes(keyword))) return "audio";
     if (IMAGE_KEYWORDS.some((keyword) => value.includes(keyword))) return "image";
     if (VIDEO_KEYWORDS.some((keyword) => value.includes(keyword))) return "video";
-    if (/(?:^|[\/_-])wanx?\d/.test(value)) return "video";
+    if (/(?:^|[\/_-])wan(?:x|[-_.]*\d)/.test(value)) return "video";
+    if (/(?:^|[\/_-])h3(?=[\/_-]|$)/.test(value)) return "video";
     return "text";
 }
 
@@ -43,9 +56,21 @@ export function defaultCallScriptId(name: string, capability: ModelCapability) {
 /**
  * 为手动添加和拉取的模型生成初始配置。
  */
-export function detectChannelModel(name: string) {
-    const capability = guessCapability(name);
+export function detectChannelModel(name: string, supportedEndpointTypes?: readonly string[]): ChannelModel {
+    const capability = guessCapability(name, supportedEndpointTypes);
     return { name, capability, scriptId: defaultCallScriptId(name, capability) };
+}
+
+/**
+ * 仅升级默认回落为文本的模型，避免覆盖用户手工改过的用途或调用脚本。
+ */
+export function upgradeDefaultChannelModel(model: ChannelModel, supportedEndpointTypes?: readonly string[]): ChannelModel {
+    if (model.capability !== "text" || (model.scriptId && model.scriptId !== "openai-chat-text")) {
+        return model;
+    }
+    const detected = guessCapability(model.name, supportedEndpointTypes);
+    if (detected === "text") return model;
+    return { ...model, capability: detected, scriptId: defaultCallScriptId(model.name, detected) };
 }
 
 /**
