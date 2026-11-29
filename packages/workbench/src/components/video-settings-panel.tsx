@@ -4,7 +4,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@infin
 
 import { type CanvasTheme } from "@workbench/lib/canvas-theme";
 import { normalizeGenerationOptions, visibleOptions } from "@workbench/lib/generation-options";
-import { clampVideoSeconds, computeVideoSize, inferVideoRatio, parseAspectRatio, parseVideoResolution, readVideoDimensions, VIDEO_SECONDS_MAX, VIDEO_SECONDS_MIN, videoRatioOptions } from "@workbench/lib/media-size";
+import { clampVideoSeconds, computeVideoSize, formatVideoResolutionLabel, inferVideoRatio, isExplicitVideoResolution, parseAspectRatio, parseVideoResolution, readVideoDimensions, VIDEO_SECONDS_MAX, VIDEO_SECONDS_MIN, videoRatioOptions } from "@workbench/lib/media-size";
 import { ArrowLeftRight } from "lucide-react";
 import { type AiConfig } from "@workbench/stores/use-config-store";
 
@@ -15,7 +15,9 @@ const videoModeOptions = [
 const resolutionOptions = [
     { value: "480", label: "480p" },
     { value: "720", label: "720p" },
+    { value: "768", label: "768p" },
     { value: "1080", label: "1080p" },
+    { value: "2k", label: "2K" },
 ];
 
 export const videoResolutionOptions = resolutionOptions.map((item) => ({ value: item.value, label: item.label }));
@@ -30,14 +32,15 @@ type VideoSettingsPanelProps = {
     className?: string;
 };
 
-export function VideoSettingsPanel({ config, onConfigChange, theme, showTitle = true, className = "w-[320px] space-y-4 rounded-2xl px-1 py-0.5" }: VideoSettingsPanelProps) {
+export function VideoSettingsPanel({ config, onConfigChange, theme, showTitle = true, className = "w-[min(440px,calc(100vw-24px))] space-y-4 rounded-2xl px-1 py-0.5" }: VideoSettingsPanelProps) {
     const seconds = Number(clampVideoSeconds(config.videoSeconds || "6"));
     const videoMode = normalizeVideoModeValue(config.videoMode);
     const resolution = parseVideoResolution(config.vquality);
     const selectedRatio = inferVideoRatio(config.videoSize || "auto");
     const dimensions = readVideoDimensions(config.videoSize || "auto", resolution, selectedRatio);
     const options = normalizeGenerationOptions(config.generationOptions);
-    const resolutionList = visibleOptions(options.videoResolution.filter((option) => option.enabled), resolution);
+    const resolutionList = visibleOptions(options.videoResolution.filter((option) => option.enabled), resolution)
+        .map((option) => ({ ...option, label: isExplicitVideoResolution(option.label) ? formatVideoResolutionLabel(option.value) : option.label }));
     const ratioEntries = options.videoRatio.map((option) => ({ ...option, ...(parseAspectRatio(option.value) ?? { width: 0, height: 0 }) }));
     const ratioList = visibleOptions(ratioEntries.filter((option) => option.enabled), selectedRatio)
         .map((option) => ({ ...option, ...(parseAspectRatio(option.value) ?? { width: 0, height: 0 }) }));
@@ -52,9 +55,9 @@ export function VideoSettingsPanel({ config, onConfigChange, theme, showTitle = 
 
     return (
         <div className={className} style={{ color: theme.node.text }} onMouseDown={(event) => event.stopPropagation()}>
-            {showTitle ? <div className="text-lg font-semibold">视频设置</div> : null}
+            {showTitle ? <div className="text-base font-semibold">视频设置</div> : null}
             <SettingGroup title="清晰度" color={theme.node.muted}>
-                <div className="grid grid-cols-4 gap-2.5">
+                <div className="grid grid-cols-3 gap-2.5">
                     {resolutionList.map((item) => (
                         <OptionPill key={item.value} selected={resolution === item.value} theme={theme} onClick={() => selectResolution(item.value)}>
                             {item.label}
@@ -64,7 +67,7 @@ export function VideoSettingsPanel({ config, onConfigChange, theme, showTitle = 
                 </div>
             </SettingGroup>
             <SettingGroup title="尺寸" color={theme.node.muted}>
-                <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2.5">
+                <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
                     <DimensionInput prefix="W" value={dimensions.width} disabled={selectedRatio === "auto"} theme={theme} onChange={(value) => updateDimension("width", value, dimensions, onConfigChange)} />
                     <ArrowLeftRight className="size-4 opacity-45" aria-hidden="true" />
                     <DimensionInput prefix="H" value={dimensions.height} disabled={selectedRatio === "auto"} theme={theme} onChange={(value) => updateDimension("height", value, dimensions, onConfigChange)} />
@@ -76,8 +79,8 @@ export function VideoSettingsPanel({ config, onConfigChange, theme, showTitle = 
                         <button
                             key={item.value}
                             type="button"
-                            className="flex h-[72px] cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border bg-transparent text-sm transition hover:opacity-80"
-                            style={{ borderColor: selectedRatio === item.value ? theme.node.text : theme.node.stroke, color: theme.node.text }}
+                            className="flex h-16 cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border text-sm transition hover:opacity-85"
+                            style={{ background: selectedRatio === item.value ? theme.node.fill : "transparent", borderColor: selectedRatio === item.value ? theme.node.text : theme.node.stroke, color: theme.node.text, fontWeight: selectedRatio === item.value ? 500 : 400 }}
                             onMouseDown={(event) => event.stopPropagation()}
                             onClick={() => applySize(resolution, item.value)}
                         >
@@ -108,7 +111,7 @@ export function VideoSettingsPanel({ config, onConfigChange, theme, showTitle = 
 }
 
 export function videoResolutionLabel(value: string) {
-    return `${parseVideoResolution(value)}p`;
+    return formatVideoResolutionLabel(value);
 }
 
 export function videoSizeLabel(value: string) {
@@ -147,7 +150,7 @@ function updateDimension(key: "width" | "height", value: number | null, dimensio
 
 function OptionPill({ selected, disabled = false, theme, onClick, children }: { selected: boolean; disabled?: boolean; theme: CanvasTheme; onClick: () => void; children: ReactNode }) {
     return (
-        <button type="button" disabled={disabled} className="h-9 cursor-pointer rounded-full border px-2 text-sm transition hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-35" style={{ background: "transparent", borderColor: selected ? theme.node.text : theme.node.stroke, color: theme.node.text }} onMouseDown={(event) => event.stopPropagation()} onClick={onClick}>
+        <button type="button" disabled={disabled} className="h-9 cursor-pointer rounded-full border px-3 text-sm transition hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-35" style={{ background: selected ? theme.node.fill : "transparent", borderColor: selected ? theme.node.text : theme.node.stroke, color: theme.node.text, fontWeight: selected ? 500 : 400 }} onMouseDown={(event) => event.stopPropagation()} onClick={onClick}>
             {children}
         </button>
     );
@@ -165,12 +168,33 @@ function SettingGroup({ title, color, children }: { title: string; color: string
 }
 
 function ResolutionInput({ value, theme, onChange }: { value: string; theme: CanvasTheme; onChange: (value: string) => void }) {
+    const [draft, setDraft] = useState<string | null>(null);
+    const shown = draft ?? (value.endsWith("k") ? value.toUpperCase() : value);
+    const showSuffix = /^\d+$/.test(shown.trim());
+    const commit = (raw: string) => {
+        setDraft(null);
+        if (isExplicitVideoResolution(raw)) onChange(parseVideoResolution(raw));
+    };
+
     return (
-        <label className="flex h-9 overflow-hidden rounded-full border text-sm" style={{ borderColor: theme.node.stroke, color: theme.node.text }}>
-            <input type="number" min={1} className="min-w-0 flex-1 bg-transparent px-3 text-center outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none" value={value} onChange={(event) => onChange(event.target.value)} onMouseDown={(event) => event.stopPropagation()} />
-            <span className="grid w-7 place-items-center pr-1" style={{ color: theme.node.muted }}>
-                p
-            </span>
+        <label className="flex h-9 items-center overflow-hidden rounded-full border px-3 text-sm" style={{ borderColor: theme.node.stroke, color: theme.node.text }}>
+            <input
+                type="text"
+                inputMode="text"
+                aria-label="自定义视频清晰度"
+                placeholder="自定义"
+                className="min-w-0 flex-1 bg-transparent text-center outline-none"
+                value={shown}
+                onChange={(event) => {
+                    const next = event.target.value;
+                    setDraft(next);
+                    if (isExplicitVideoResolution(next)) onChange(parseVideoResolution(next));
+                }}
+                onBlur={(event) => commit(event.target.value)}
+                onKeyDown={(event) => { if (event.key === "Enter") commit(event.currentTarget.value); }}
+                onMouseDown={(event) => event.stopPropagation()}
+            />
+            {showSuffix ? <span className="shrink-0 pl-0.5" style={{ color: theme.node.muted }}>p</span> : null}
         </label>
     );
 }

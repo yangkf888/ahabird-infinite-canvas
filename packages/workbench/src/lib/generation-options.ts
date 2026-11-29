@@ -1,6 +1,6 @@
 import { generationLevelLabels } from "@workbench/constant/labels";
 import { audioFormatOptions, audioSpeedLabel, audioVoiceOptions } from "./audio-generation";
-import { mediaRatioOptions, mediaScaleOptions, videoRatioOptions } from "./media-size";
+import { formatVideoResolutionLabel, isExplicitVideoResolution, mediaRatioOptions, mediaScaleOptions, parseVideoResolution, videoRatioOptions } from "./media-size";
 
 /** 偏好设置中可增删的生成可选项，运行时面板只展示启用的项。 */
 export type GenerationOptionCategory =
@@ -20,7 +20,7 @@ export type GenerationOptions = Record<GenerationOptionCategory, GenerationOptio
 
 const qualityValues = ["auto", "low", "medium", "high", "xhigh", "max"];
 const imageCountValues = ["1", "2", "3", "4", "5", "6"];
-const videoResolutionValues = ["480", "720", "1080"];
+const videoResolutionValues = ["480", "720", "768", "1080", "2k"];
 const audioSpeedValues = ["0.75", "1", "1.25", "1.5"];
 
 const ratioLabel = (value: string) => value === "auto" ? "自动" : value;
@@ -44,7 +44,7 @@ export const generationOptionCatalog: Record<GenerationOptionCategory, { label: 
     },
     videoResolution: {
         label: "视频清晰度",
-        options: videoResolutionValues.map((value) => ({ value, label: `${value}p` })),
+        options: videoResolutionValues.map((value) => ({ value, label: formatVideoResolutionLabel(value) })),
     },
     videoRatio: {
         label: "视频比例",
@@ -75,17 +75,30 @@ function optionEntry(value: unknown): GenerationOption | null {
     return { value: entry.value.trim(), label: typeof entry.label === "string" && entry.label.trim() ? entry.label.trim() : entry.value.trim(), enabled: entry.enabled !== false };
 }
 
+function canonicalOptionEntry(key: GenerationOptionCategory, entry: GenerationOption): GenerationOption {
+    if (key !== "videoResolution" || !isExplicitVideoResolution(entry.value)) return entry;
+    const value = parseVideoResolution(entry.value);
+    const label = isExplicitVideoResolution(entry.label) ? formatVideoResolutionLabel(value) : entry.label;
+    return { ...entry, value, label };
+}
+
 export function normalizeGenerationOptions(value?: Partial<GenerationOptions> | null): GenerationOptions {
     return Object.fromEntries(
         Object.entries(generationOptionCatalog).map(([category, item]) => {
             const key = category as GenerationOptionCategory;
-            const saved = Array.isArray(value?.[key]) ? value[key]!.map(optionEntry).filter((entry): entry is GenerationOption => Boolean(entry)) : [];
-            const byValue = new Map(saved.map((entry) => [entry.value, entry]));
+            const saved = Array.isArray(value?.[key])
+                ? value[key]!.map(optionEntry).filter((entry): entry is GenerationOption => Boolean(entry)).map((entry) => canonicalOptionEntry(key, entry))
+                : [];
+            const byValue = new Map<string, GenerationOption>();
+            for (const entry of saved) {
+                const prev = byValue.get(entry.value);
+                byValue.set(entry.value, prev ? { ...prev, enabled: prev.enabled || entry.enabled } : entry);
+            }
             const options: GenerationOption[] = item.options.map((option) => {
                 const current = byValue.get(option.value);
                 return { value: option.value, label: current?.label || option.label, enabled: current?.enabled !== false };
             });
-            for (const entry of saved) if (!options.some((option) => option.value === entry.value)) options.push(entry);
+            for (const entry of byValue.values()) if (!options.some((option) => option.value === entry.value)) options.push(entry);
             if (!options.some((option) => option.enabled)) options[0] = { ...options[0], enabled: true };
             return [category, options];
         }),

@@ -122,8 +122,30 @@ export function parseVideoResolution(value: string | undefined) {
     const raw = String(value || "").trim().toLowerCase();
     if (raw === "low") return "480";
     if (raw === "auto" || raw === "high" || raw === "medium") return "720";
+    if (/^\d+(?:\.\d+)?k$/.test(raw)) return raw;
     const number = raw.replace(/p$/i, "");
     return /^\d+$/.test(number) && Number(number) > 0 ? number : "720";
+}
+
+export function formatVideoResolutionLabel(value: string | undefined) {
+    const parsed = parseVideoResolution(value);
+    return parsed.endsWith("k") ? parsed.toUpperCase() : `${parsed}p`;
+}
+
+export function isExplicitVideoResolution(value: string | undefined) {
+    const raw = String(value || "").trim().toLowerCase();
+    if (["low", "auto", "high", "medium"].includes(raw)) return true;
+    if (/^\d+(?:\.\d+)?k$/.test(raw)) return true;
+    const number = raw.replace(/p$/i, "");
+    return /^\d+$/.test(number) && Number(number) > 0;
+}
+
+function videoShortSidePixels(resolution: string) {
+    const parsed = parseVideoResolution(resolution);
+    if (parsed === "2k") return 1440;
+    if (parsed === "4k") return 2160;
+    if (parsed.endsWith("k")) return Math.max(2, Math.round((parseFloat(parsed) || 2) * 720));
+    return Math.max(1, Math.floor(Number(parsed) || 720));
 }
 
 export function inferVideoRatio(size: string) {
@@ -147,7 +169,7 @@ export function computeVideoSize(resolution: string, ratio: string) {
     if (ratio === "auto" || !ratio) return "auto";
     const parsed = parseAspectRatio(ratio);
     if (!parsed) return "auto";
-    const p = Math.max(1, Math.floor(Number(parseVideoResolution(resolution)) || 720));
+    const p = videoShortSidePixels(resolution);
     const landscape = parsed.width >= parsed.height;
     const width = evenRound(landscape ? (p * parsed.width) / parsed.height : p);
     const height = evenRound(landscape ? p : (p * parsed.height) / parsed.width);
