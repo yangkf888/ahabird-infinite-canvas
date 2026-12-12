@@ -4,7 +4,7 @@ const optionDocs: Record<ModelCapability, string[]> = {
     image: [
         "@param {string|undefined} params.options.size 图片像素尺寸，如 1024x1024；自动时未设置",
         "@param {string|undefined} params.options.ratio 原始图片比例，如 16:9 或 1024:768；协议支持的比例由脚本转换",
-        "@param {string|undefined} params.options.resolution 图片预设分辨率档位，如 1K、2K、4K；自定义尺寸未设置，由脚本按需推导",
+        "@param {string|undefined} params.options.resolution 尺寸匹配的档位，如 1K、2K、4K、8K；无法匹配时未设置，脚本按渠道支持处理",
         "@param {string|undefined} params.options.quality 图片质量",
         "@param {number} params.options.count 生成图片数量",
         "@param {string|undefined} params.options.background transparent 表示透明背景",

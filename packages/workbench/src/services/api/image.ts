@@ -6,7 +6,7 @@ import { models } from "./models/runtime";
 import type { ModelRequestOptions } from "./models/types";
 import type { AiTextMessage } from "@infinite-canvas/shared/model-execution";
 import { buildImageReferencePromptText } from "@workbench/lib/image-reference-prompt";
-import { imageSizePresets } from "@workbench/lib/media-size";
+import { imageSizePresets, inferImagePresetScale } from "@workbench/lib/media-size";
 import type { ReferenceImage } from "@workbench/types/image";
 
 const DEFAULT_IMAGE_SHORT_SIDE = 1024;
@@ -68,7 +68,7 @@ export async function requestGeneration(config: AiConfig, prompt: string, option
     const requestConfig = resolveModelRequestConfig(config, config.model || config.imageModel);
     const dimensions = parseImageDimensions(config.size);
     const ratio = dimensions ? `${dimensions.width}:${dimensions.height}` : config.size === "auto" ? undefined : config.size;
-    const resolution = dimensions ? Object.keys(imageSizePresets).find((scale) => Object.values(imageSizePresets[scale]).includes(config.size))?.toUpperCase() : undefined;
+    const resolution = dimensions ? inferImagePresetScale(dimensions)?.toUpperCase() : undefined;
     const result = await models.generateImages({
         call: requestConfig,
         prompt: config.systemPrompt ? `${config.systemPrompt}\n\n${prompt}` : prompt,

@@ -75,7 +75,8 @@ function optionEntry(value: unknown): GenerationOption | null {
     return { value: entry.value.trim(), label: typeof entry.label === "string" && entry.label.trim() ? entry.label.trim() : entry.value.trim(), enabled: entry.enabled !== false };
 }
 
-function canonicalOptionEntry(key: GenerationOptionCategory, entry: GenerationOption): GenerationOption {
+export function canonicalOptionEntry(key: GenerationOptionCategory, entry: GenerationOption): GenerationOption {
+    if (key === "imageScale") return { ...entry, value: entry.value.toLowerCase() };
     if (key !== "videoResolution" || !isExplicitVideoResolution(entry.value)) return entry;
     const value = parseVideoResolution(entry.value);
     const label = isExplicitVideoResolution(entry.label) ? formatVideoResolutionLabel(value) : entry.label;

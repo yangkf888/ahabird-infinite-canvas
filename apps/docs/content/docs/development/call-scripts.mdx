@@ -89,7 +89,7 @@ async function main(params) {
 | --- | --- |
 | `size` | 像素尺寸，如 `1024x1024`；选「自动」时未设置 |
 | `ratio` | 原始比例，如 `16:9` |
-| `resolution` | 预设档位，如 `1K`、`2K`、`4K`；自定义尺寸时未设置 |
+| `resolution` | 尺寸匹配的档位，如 `1K`、`2K`、`4K`、`8K`；无法匹配时未设置。脚本按渠道实际支持的档位发送。 |
 | `quality` | 图片质量 |
 | `count` | 生成数量 |
 | `background` | `transparent` 表示透明背景 |

@@ -6,8 +6,7 @@ import { cn } from "@infinite-canvas/plugin-sdk/ui/utils";
 import { useId, useState } from "react";
 import type { ModelCapability } from "@infinite-canvas/shared/models";
 import { ModelPicker } from "@workbench/components/model-picker";
-import { generationOptionCatalog, normalizeGenerationOptions, type GenerationOptionCategory } from "@workbench/lib/generation-options";
-import { formatVideoResolutionLabel, isExplicitVideoResolution, parseVideoResolution } from "@workbench/lib/media-size";
+import { canonicalOptionEntry, generationOptionCatalog, normalizeGenerationOptions, type GenerationOptionCategory } from "@workbench/lib/generation-options";
 import { useConfigStore } from "@workbench/stores/use-config-store";
 import styles from "./app-config-modal.module.css";
 import { SettingsNetworkSwitch } from "./settings-network-controls";
@@ -37,8 +36,11 @@ export function ConfigPreferences() {
         if (!raw) return;
         const numeric = category === "imageCount" ? Number(raw) : null;
         if (numeric !== null && (!/^\d+$/.test(raw) || numeric < 1)) return;
-        const text = numeric !== null ? String(numeric) : category === "videoResolution" && isExplicitVideoResolution(raw) ? parseVideoResolution(raw) : raw;
-        const defaultLabel = category === "imageCount" ? `${text} 张` : category === "videoResolution" && isExplicitVideoResolution(raw) ? formatVideoResolutionLabel(text) : text;
+        const { value: text, label: defaultLabel } = canonicalOptionEntry(category, {
+            value: numeric === null ? raw : String(numeric),
+            label: numeric === null ? raw : `${numeric} 张`,
+            enabled: true,
+        });
         const current = options[category];
         const existing = current.find((option) => option.value === text);
         if (existing) {
@@ -96,7 +98,7 @@ export function ConfigPreferences() {
 function optionValuePlaceholder(category: GenerationOptionCategory) {
     return ({
         quality: "英文值（如 xhigh）",
-        imageScale: "值（如 6k）",
+        imageScale: "值（如 8K）",
         imageRatio: "值（如 5:4）",
         imageCount: "数字（如 8）",
         videoResolution: "值（如 1440 或 4K）",
