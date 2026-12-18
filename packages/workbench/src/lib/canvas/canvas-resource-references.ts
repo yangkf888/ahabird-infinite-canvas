@@ -22,6 +22,7 @@ export type CanvasResourceReference = {
     nodeId: string;
     kind: CanvasResourceKind;
     label: string;
+    mention: string;
     title: string;
     previewUrl?: string;
     sourceUrl?: string;
@@ -73,13 +74,14 @@ function labelResourceNodes(nodes: readonly ReadonlyCanvasNode[], active: boolea
         if (!resource) return [];
         const kind = resource.kind;
         const index = counts[kind]++;
-        const label = labelForKind(kind, index);
+        const label = canvasResourceLabel(kind, index);
         return [
             {
                 id: node.id,
                 nodeId: node.id,
                 kind,
                 label,
+                mention: kind === "text" ? label : `@${label}`,
                 title: node.title || label,
                 previewUrl: kind === "image" ? previewUrlFor(resource.storageKey) : undefined,
                 sourceUrl: resource.url,
@@ -92,10 +94,10 @@ function labelResourceNodes(nodes: readonly ReadonlyCanvasNode[], active: boolea
     });
 }
 
-function labelForKind(kind: CanvasResourceKind, index: number) {
+export function canvasResourceLabel(kind: CanvasResourceKind, index: number) {
     if (kind === "image") return imageReferenceLabel(index);
-    if (kind === "video") return "参考视频" + ` ${index + 1}`;
-    if (kind === "audio") return "参考音频" + ` ${index + 1}`;
+    if (kind === "video") return `视频${index + 1}`;
+    if (kind === "audio") return `音频${index + 1}`;
     return `文本${index + 1}`;
 }
 

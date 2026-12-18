@@ -1,13 +1,12 @@
 import type { AiTextMessage } from "@infinite-canvas/shared/model-execution";
 
-import { imageReferenceLabel } from "@workbench/lib/image-reference-prompt";
 import type { ReferenceImage } from "@workbench/types/image";
 import type { ReferenceAudio, ReferenceVideo } from "@workbench/types/media";
 import { CanvasNodeType } from "@infinite-canvas/shared/canvas/schema/canvas";
 import { parseComposerTokens } from "@infinite-canvas/shared/canvas/config-references";
 import type { ReadonlyCanvasNode, ReadonlyCanvasConnection } from "@infinite-canvas/plugin-sdk";
 import type { ScopeBinding } from "@infinite-canvas/plugin-sdk/runtime";
-import { getGenerationResourceNodes, getGroupResourceNodes } from "@workbench/lib/canvas/canvas-resource-references";
+import { canvasResourceLabel, getGenerationResourceNodes, getGroupResourceNodes } from "@workbench/lib/canvas/canvas-resource-references";
 import { readNodeResource } from "@workbench/lib/canvas/node-registry";
 
 export type NodeGenerationContext = {
@@ -51,7 +50,7 @@ export function buildNodeGenerationContext(nodeId: string, nodes: readonly Reado
 
     const resourceInputs = flattenGenerationInputs(inputs);
     let textIndex = 0;
-    const upstreamText = resourceInputs.flatMap((input) => (input.text ? [textBlock(generationLabel("text", textIndex++), input.text)] : [])).join("\n\n");
+    const upstreamText = resourceInputs.flatMap((input) => (input.text ? [textBlock(canvasResourceLabel("text", textIndex++), input.text)] : [])).join("\n\n");
     const referenceImages = resourceInputs.map((input) => input.image).filter((image): image is ReferenceImage => Boolean(image));
     const referenceVideos = resourceInputs.map((input) => input.video).filter((video): video is ReferenceVideo => Boolean(video));
     const referenceAudios = resourceInputs.map((input) => input.audio).filter((audio): audio is ReferenceAudio => Boolean(audio));
@@ -88,13 +87,13 @@ function buildComposerGenerationContext(inputs: NodeGenerationInput[], tokens: R
             const labels = flattenGenerationInputs([input]).map((resource) => {
                 let label = labelByNodeId.get(resource.nodeId);
                 if (!label) {
-                    label = generationLabel(resource.type, counts[resource.type]++);
+                    label = canvasResourceLabel(resource.type, counts[resource.type]++);
                     labelByNodeId.set(resource.nodeId, label);
                     signals.push(resource.signal);
                     if (resource.type === "text") textBlocks.push(textBlock(label, resource.text || ""));
                     else selectedInputs.push(resource);
                 }
-                return resource.type === "text" ? `【${label}】` : label;
+                return resource.type === "text" ? `【${label}】` : `@${label}`;
             });
             nextPrompt += labels.join("、");
         }
@@ -157,12 +156,5 @@ export function buildNodeResponseMessages(context: NodeGenerationContext): AiTex
 
 function textBlock(label: string, text: string) {
     return `【${label}】\n${text}`;
-}
-
-function generationLabel(type: NodeGenerationResourceInput["type"], index: number) {
-    if (type === "image") return imageReferenceLabel(index);
-    if (type === "video") return "参考视频" + ` ${index + 1}`;
-    if (type === "audio") return "参考音频" + ` ${index + 1}`;
-    return `文本${index + 1}`;
 }
 
